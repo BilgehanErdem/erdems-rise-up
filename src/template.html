@@ -40,7 +40,19 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 @media (max-width:560px){.pick{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .card:hover{border-color:var(--spark)}
-.card.sel{border-color:var(--spark);box-shadow:0 0 0 2px var(--spark)}
+.lobby{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:640px){.lobby{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.slot{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted);min-height:54px;display:flex;flex-direction:column;gap:3px}
+.slot b{font-family:var(--display);font-size:10px}
+.slot.on{border-style:solid;color:var(--fg)}
+.slot.ready{background:rgba(88,211,140,.1)}
+.card{position:relative}
+.card.taken{opacity:.45}
+.tags{position:absolute;top:6px;left:6px;right:6px;display:flex;gap:4px;flex-wrap:wrap}
+.tags i{font-style:normal;font-family:var(--display);font-size:9px;padding:3px 5px;border-radius:4px;border:2px solid currentColor;background:var(--bg)}
+.tags i.ok{color:#12101a!important}
+.lobbybar{justify-content:space-between;align-items:center}
+.lobbyhint{font-size:13px;color:var(--muted)}
 .card canvas{width:96px;height:144px;image-rendering:pixelated}
 .card span{font-family:var(--display);font-size:10px}
 /* stage */
@@ -80,7 +92,8 @@ kbd{font-family:var(--display);font-size:9px;background:var(--panel-2);border:1p
   <div class="ctl" id="ctl" hidden>
     <div class="ctlbox" role="dialog" aria-labelledby="ctlTitle">
       <h2 id="ctlTitle">Controls</h2>
-      <p class="ctlnote">Click <b>Change</b>, then press the key or controller button you want for that move. Works for any controller, including a Steam Controller in desktop mode.</p>
+      <div class="hbtns" id="ctlTabs"></div>
+      <p class="ctlnote" id="ctlNote"></p>
       <div id="ctlRows"></div>
       <p class="ctlwait" id="ctlWait" hidden></p>
       <div class="hbtns"><button class="btn" id="ctlReset">Reset to default</button><button class="btn primary" id="ctlClose">Done</button></div>
@@ -92,7 +105,9 @@ kbd{font-family:var(--display);font-size:9px;background:var(--panel-2);border:1p
       <div id="selectView">
         <div class="wrap" style="gap:10px">
           <h2>Choose your fighter</h2>
+          <div class="lobby" id="lobby"></div>
           <div class="pick" id="pick"></div>
+          <div class="hbtns lobbybar"><span class="lobbyhint" id="lobbyHint"></span><button class="btn primary" id="btnStart" hidden>Start game</button></div>
         </div>
       </div>
       <div id="gameView" hidden>
@@ -127,8 +142,9 @@ kbd{font-family:var(--display);font-size:9px;background:var(--panel-2);border:1p
         <div><b>Food:</b> simit, doner, steak, ayran — walk over it to heal.</div>
         <div><b>Combo:</b> press the same key four times. The fourth hit is a finisher and knocks the enemy down.</div>
         <div><b>Jumping:</b> jump while walking to leap forward or back.</div>
-        <div><b>Controller:</b> PS5 or Xbox, Bluetooth or USB. Stick or D-pad to move · <kbd>□ / X</kbd> punch · <kbd>○ / B</kbd> kick · <kbd>✕ / A</kbd> jump · <kbd>△ / Y</kbd> special · <kbd>L1 R1 / LB RB</kbd> change fighter. Press a button once so the browser sees it. Steam Controller: works too; use <b>🎮 Controls</b> to set its buttons.</div>
-        <div><b>Co-op:</b> up to 4 players. Press <kbd>START</kbd> on another controller (or <kbd>Enter</kbd> on the keyboard) to drop in. A knocked-out player comes back after 6 seconds while a teammate is still standing.</div>
+        <div><b>Controller (Xbox layout):</b> stick or D-pad to move · <kbd>X</kbd> punch · <kbd>A</kbd> jump · <kbd>B</kbd> kick · <kbd>Y</kbd> special. PS5: □ punch, ✕ jump, ○ kick, △ special. Press a button once so the browser sees it.</div>
+        <div><b>Steam Controller:</b> with Steam open it acts as the arrow-keys player: X punch, A jump, LB or B kick, Y special. Change anything under <b>🎮 Controls</b>.</div>
+        <div><b>Co-op, up to 4:</b> on the fighter screen each player presses X / A (or J, or Enter) to join, picks with left / right and confirms. Press again to start. Keyboard: WASD player and arrow-keys player can play together.</div>
       </div>
       <p class="note">Test version. 1 to 4 players. Six waves of enemies, then two end bosses: Scary Dad and Scary Uncle. Special moves, street food and five 8-bit music tracks.</p>
     </div>
@@ -209,19 +225,26 @@ async function unlock(){
   showSelect();
 }
 
-/* ---------------- character select ---------------- */
-let pickTimer=null;
+/* ---------------- character select = lobby ----------------
+   Every device that presses an action button joins a slot, moves its cursor with left / right,
+   confirms with punch / jump, and backs out with kick. A ready player pressing again starts the game. */
+let pickTimer=null, LOBBY=[];
+const INNAME=I=> I===KB?'Keyboard (WASD)':I===K2?'Steam / arrow keys':'Controller '+(I.gp+1);
+function allInputs(){ return [KB,K2,...Object.values(PADS).filter(I=>I.on)] }
+function lobbyTaken(c,except){ return LOBBY.some(L=>L!==except && L.ready && L.char===c) }
 function showSelect(){
-  stopGame(); $('selectView').hidden=false; $('gameView').hidden=true; $('btnPick').hidden=true;
+  stopGame(); $('selectView').hidden=false; $('gameView').hidden=true; $('btnPick').hidden=true; $('over').hidden=true;
+  LOBBY=[]; for(const I of allInputs()){ for(const k in I.keys) I.keys[k]=false; I.pressed.length=0 }
   const box=$('pick'); box.innerHTML='';
   const cvs=[];
-  for(const c of ['babavoss','anne','sharkboy','produck','pinkluna']){
+  for(const c of ORDER){
     const b=document.createElement('button'); b.className='card'; b.id='pick-'+c;
+    const tg=document.createElement('div'); tg.className='tags';
     const cv=document.createElement('canvas'); cv.width=64; cv.height=96;
     const s=document.createElement('span'); s.textContent=CH[c].name;
-    b.append(cv,s); b.onclick=()=>startGame([{char:c,inp:KB}]); box.append(b); cvs.push([c,cv.getContext('2d')]);
+    b.append(tg,cv,s); b.onclick=()=>cardClick(c); box.append(b); cvs.push([c,cv.getContext('2d')]);
   }
-  markSel();
+  drawLobby();
   let t0=performance.now();
   clearInterval(pickTimer);
   pickTimer=setInterval(()=>{
@@ -230,6 +253,46 @@ function showSelect(){
       x.clearRect(0,0,64,96); x.imageSmoothingEnabled=false; x.drawImage(IMG[c].idle,f*A.w,0,A.w,96,32-A.p,0,A.w,96) }
   },120);
 }
+function lobbyJoin(I){
+  if(LOBBY.length>=4 || LOBBY.some(L=>L.inp===I)) return null;
+  const free=ORDER.findIndex(c=>!lobbyTaken(c)); const L={inp:I,cur:Math.max(0,free),ready:false};
+  LOBBY.push(L); sfx('jump',.4); return L }
+function menuInput(I,k){
+  if(k.startsWith('nav_')) k=k.slice(4);
+  const L=LOBBY.find(L=>L.inp===I);
+  if(!L){ if(['punch','jump','start','special'].includes(k)) lobbyJoin(I) }
+  else if(!L.ready){
+    if(k==='left'||k==='right'){ const d=k==='left'?-1:1; for(let s=0;s<ORDER.length;s++){ L.cur=(L.cur+d+ORDER.length)%ORDER.length; if(!lobbyTaken(ORDER[L.cur],L)) break } }
+    else if(['punch','jump','start'].includes(k)){ const c=ORDER[L.cur]; if(!lobbyTaken(c,L)){ L.ready=true; L.char=c; sfx('v_'+c,.7) } }
+    else if(k==='kick'||k==='back') LOBBY.splice(LOBBY.indexOf(L),1) }
+  else {
+    if(k==='kick'||k==='back') L.ready=false;
+    else if(['punch','jump','start'].includes(k)){ if(LOBBY.every(o=>o.ready)) return startLobby(); else { $('lobbyHint').textContent='Waiting for everyone to pick a fighter…' } } }
+  drawLobby() }
+function cardClick(c){       // mouse / touch belongs to the keyboard player
+  let L=LOBBY.find(L=>L.inp===KB);
+  if(!L && !LOBBY.length) return startGame([{char:c,inp:KB}]);     // playing alone: one click starts
+  if(!L) L=lobbyJoin(KB); if(!L || lobbyTaken(c,L)) return;
+  L.cur=ORDER.indexOf(c); L.ready=true; L.char=c; sfx('v_'+c,.7); drawLobby() }
+function startLobby(){ const R=LOBBY.filter(L=>L.ready); if(R.length) startGame(R.map(L=>({char:L.char,inp:L.inp}))) }
+function drawLobby(){
+  if($('selectView').hidden) return;
+  const box=$('lobby'); box.innerHTML='';
+  for(let i=0;i<4;i++){ const L=LOBBY[i], d=document.createElement('div'); d.className='slot'+(L?' on':'')+(L&&L.ready?' ready':'');
+    const h=document.createElement('b'); h.textContent=(i+1)+'P'; h.style.color=PC[i];
+    const s=document.createElement('span');
+    if(L){ s.textContent=INNAME(L.inp)+' · '+(L.ready?CH[L.char].name+' ✓':'choosing '+CH[ORDER[L.cur]].name) }
+    else s.textContent=i===LOBBY.length?'Press X / A, Enter or J to join':'Empty';
+    d.append(h,s); box.append(d) }
+  ORDER.forEach(c=>{ const card=$('pick-'+c); if(!card) return; const tg=card.querySelector('.tags'); tg.innerHTML='';
+    card.classList.toggle('taken',LOBBY.some(L=>L.ready&&L.char===c));
+    LOBBY.forEach((L,i)=>{ if((L.ready?L.char:ORDER[L.cur])!==c) return; const e=document.createElement('i'); e.textContent=(i+1)+'P';
+      e.style.color=PC[i]; if(L.ready){ e.className='ok'; e.style.background=PC[i]; e.style.borderColor=PC[i] } tg.append(e) }) });
+  const ready=LOBBY.filter(L=>L.ready).length;
+  $('btnStart').hidden=!ready; $('btnStart').textContent='Start game ('+ready+(ready>1?' players)':' player)');
+  $('lobbyHint').textContent = !LOBBY.length ? 'Click a fighter to play alone, or press a button on each controller / keyboard to join together.'
+    : LOBBY.every(L=>L.ready) ? 'Everyone is ready: press X / A or Enter again, or click Start game.' : 'Pick with left / right, confirm with X / A. B or K backs out.' }
+$('btnStart').onclick=startLobby;
 $('btnPick').onclick=showSelect; $('btnPick2').onclick=showSelect;
 
 /* ---------------- game ---------------- */
@@ -261,7 +324,8 @@ const BOSS={shadow:{sc:1.3,hp:260,dmg:9,spd:74,col:'#d7a6ff',bar:'#b25cff'}, amc
 const PS=1.5, ES=1.25;   // animation speed-up: player, enemies
 let bossName='shadow', quake=0, bossT=0, foods=[], fx=[], flash=0, spName=0, spWho='babavoss', toast=null; let P=null, players=[], ents=[], cam=0, lock=null, wave=0, score=0, running=false, raf=0, last=0, hitstop=0, shake=0, goT=0, me='babavoss', done=false;
 const keys={}, pressed=[];
-const KB={id:'kb', keys, pressed};          // keyboard and the touch controls share one input
+const KB={id:'kb', keys, pressed};          // keyboard set 1 (WASD) and the touch controls
+const K2={id:'k2', keys:{}, pressed:[]};   // keyboard set 2: arrow keys, also a Steam Controller in desktop mode
 const ORDER=['babavoss','anne','sharkboy','produck','pinkluna'];
 const PC=['#ffe066','#5ad8ff','#ff7fb8','#8dff7a'];   // 1P..4P colours
 function ent(char,x,y,enemy){ return {char,x,y,z:0,vz:0,vx:0,face:enemy?-1:1,anim:'idle',f:0,t:0,hp:enemy?42:100,max:enemy?42:100,
@@ -668,11 +732,11 @@ function draw(){
     g.fillStyle = p.hp>35 ? '#58d38c' : '#ff6b5e'; g.fillRect(x0+2,17,Math.round((PW-10)*p.hp/p.max),4);
     g.fillStyle='#12101a'; g.fillRect(x0,24,PW-24,5); g.fillStyle='#2a2d48'; g.fillRect(x0+1,25,PW-26,3);
     g.fillStyle = full ? (Math.floor(goT/150)%2 ? '#ffffff' : S.col) : S.col; g.globalAlpha=full?1:.75; g.fillRect(x0+1,25,Math.round((PW-26)*p.sp),3); g.globalAlpha=1;
-    const key=p.inp.gp!==undefined?'Y':'L';
+    const key=p.inp===KB?'L':p.inp===K2?'PgDn':'Y';
     if(p.hp<=0) text('K.O. '+(players.some(o=>o.hp>0)?Math.max(0,Math.ceil((6000-(p.deadT||0))/1000)):''),x0+2,31,'#ff6b5e',6);
     else text(full?(PW>=120?'SPECIAL READY ('+key+')':'READY ('+key+')'):'SPECIAL',x0+2,31,full?'#ffe066':'#8a8fb0',6);
     if(p.chainT>0 && p.chain>0) text('COMBO '+p.chain,x0+2,39,'#ffe066',6) });
-  if(n<4 && freeInputs().length && Math.floor(goT/400)%2===0){ const s=(n+1)+'P PRESS START'; if(n===1) text(s,128,8,PC[n],6); else text(s,W/2-s.length*3,46,PC[n],6) }
+  if(n<4 && freeInputs().some(I=>I.gp!==undefined) && Math.floor(goT/400)%2===0){ const s=(n+1)+'P PRESS A TO JOIN'; if(n===1) text(s,128,8,PC[n],6); else text(s,W/2-s.length*3,46,PC[n],6) }
   if(toast) text(toast.s,W/2-toast.s.length*3,H-34,'#e9ebf5',6);
   for(const f of fx) if(f.k==='txt'){ const k=f.t/f.life; text(f.s,Math.round(f.x-cam)-24,Math.round(f.y-k*14),'#8dff9e',6) }
   if(spName>0){ const S=SPECIAL[spWho]; text(S.name,W/2-S.name.length*6,56,S.col,12) }
@@ -695,29 +759,23 @@ function loop(now){
 function addPlayer(c,inp,x,y){
   const pid=[0,1,2,3].find(i=>!players.some(p=>p.pid===i)); const e=ent(c,x,y,false);
   e.sp=.5; e.inp=inp; e.pid=pid; inp.owner=e; inp.pressed.length=0; players.push(e); ents.push(e); return e }
-function freeInputs(){ return [KB,...Object.values(PADS).filter(I=>I.on)].filter(I=>!I.owner || !players.includes(I.owner)) }
+function freeInputs(){ return allInputs().filter(I=>!I.owner || !players.includes(I.owner)) }
 function handleJoins(){
   for(const I of freeInputs()){
-    if(I.pressed.includes('start') && players.length<4){
+    if(players.length<4 && I.pressed.some(k=>k==='start'||k==='punch'||k==='jump')){
       const used=players.map(p=>p.char), c=ORDER.find(x=>!used.includes(x));
       const p=addPlayer(c,I,cam+36,(Y0+Y1)/2); p.inv=1800; sfx('v_'+c,.8);
       fx.push({k:'txt',x:p.x,y:p.y-60,s:(p.pid+1)+'P JOINED!',t:0,life:1400}) }
     I.pressed.length=0 }
-  for(const p of players){ const q=p.inp.pressed;      // LB / RB (L1 / R1) swap to a free fighter while standing
-    for(const d of ['prevchar','nextchar']){ const k=q.indexOf(d); if(k<0) continue; q.splice(k,1);
-      if(p.state!=='idle'&&p.state!=='walk') continue;
-      const used=players.filter(o=>o!==p).map(o=>o.char); let i=ORDER.indexOf(p.char);
-      for(let s=0;s<ORDER.length;s++){ i=(i+(d==='nextchar'?1:ORDER.length-1))%ORDER.length; if(!used.includes(ORDER[i])) break }
-      p.char=ORDER[i]; p.anim=''; setAnim(p,'idle') }
-    for(const d of ['start','back']){ const k=q.indexOf(d); if(k>=0) q.splice(k,1) } }
+  for(const p of players){ const q=p.inp.pressed; for(let k=q.length-1;k>=0;k--) if(q[k]==='start'||q[k]==='back') q.splice(k,1) }
 }
 function startGame(roster){
   if(typeof roster==='string') roster=[{char:roster,inp:KB}];
   me=roster[0].char; lastRoster=roster.map(r=>({char:r.char,inp:r.inp})); clearInterval(pickTimer);
-  $('selectView').hidden=true; $('gameView').hidden=false; $('btnPick').hidden=false; $('over').hidden=true;
-  bossName='shadow'; players=[]; ents=[]; for(const I of [KB,...Object.values(PADS)]) I.owner=null;
+  $('selectView').hidden=true; $('gameView').hidden=false; $('btnPick').hidden=true; $('over').hidden=true;
+  bossName='shadow'; players=[]; ents=[]; for(const I of [KB,K2,...Object.values(PADS)]) I.owner=null;
   roster.forEach((r,i)=>addPlayer(r.char,r.inp,60-i*8,172+i*10)); P=players[0]; foods=[]; fx=[]; flash=0; spName=0; placeFoods(); cam=0; lock=null; wave=0; score=0; done=false; hitstop=0; shake=0; goT=0; bossT=0;
-  for(const I of [KB,...Object.values(PADS)]){ for(const k in I.keys) I.keys[k]=false; I.pressed.length=0 }
+  for(const I of [KB,K2,...Object.values(PADS)]){ for(const k in I.keys) I.keys[k]=false; I.pressed.length=0 }
   running=true; last=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(loop);
   if(AC && AC.state==='suspended') AC.resume().catch(()=>{});
   musicStop(200); mode='stage'; deck=[]; musicOn(true); setTimeout(()=>sfx('v_'+me,.8),350);
@@ -733,24 +791,34 @@ let lastRoster=[];
 $('btnAgain').onclick=()=>startGame(players.length?players.map(p=>({char:p.char,inp:p.inp})).sort((a,b)=>a.inp.owner.pid-b.inp.owner.pid):lastRoster);
 
 /* ---------------- input ---------------- */
-const MAP={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',a:'left',d:'right',w:'up',s:'down',A:'left',D:'right',W:'up',S:'down',
-  j:'punch',J:'punch',k:'kick',K:'kick',' ':'jump',l:'special',L:'special',Enter:'start',
-  Escape:'kick',Tab:'special',Backspace:'special'};   // Steam Controller desktop mode: A = Enter, B = Escape, Back = Tab
+// keyboard set 1: WASD move, J punch, K kick, Space jump, L special
+const DEF1={w:'up',a:'left',s:'down',d:'right',j:'punch',k:'kick',' ':'jump',l:'special'};
+// keyboard set 2: arrow keys. Also what a Steam Controller sends in desktop mode:
+// stick = arrows, X = Page Up, A = Enter, B = Space, Y = Page Down, LB = Ctrl, RB = Alt, Back = Tab, Start = Escape
+const DEF2={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',PageUp:'punch','.':'punch',Enter:'jump',
+  Control:'kick','/':'kick',PageDown:'special',Alt:'special',Tab:'special',Escape:'start'};
 const ACTS=['punch','kick','jump','special'], ACT_NAME={punch:'Punch',kick:'Kick',jump:'Jump',special:'Special'};
-let BIND={keys:{}, pad:{}};      // custom bindings, kept in this browser
-try{ const s=JSON.parse(localStorage.getItem('erdems-binds')||'null'); if(s && s.keys && s.pad) BIND=s }catch(e){}
-function saveBind(){ try{ localStorage.setItem('erdems-binds',JSON.stringify(BIND)) }catch(e){} }
-function keyAction(key){
-  const c=BIND.keys[key] || BIND.keys[key.length===1?key.toLowerCase():key]; if(c) return c;
-  const k=MAP[key];
-  if(k==='start' && running && KB.owner && players.includes(KB.owner)) return 'punch';   // Enter (Steam A) punches once you are playing
-  return k }
+let BIND={k1:{},k2:{},pad:{}};      // custom bindings, kept in this browser
+try{ const s=JSON.parse(localStorage.getItem('erdems-binds2')||'null'); if(s && s.k1 && s.k2 && s.pad) BIND=s }catch(e){}
+function saveBind(){ try{ localStorage.setItem('erdems-binds2',JSON.stringify(BIND)) }catch(e){} }
+const norm=k=>k.length===1?k.toLowerCase():k;
+function active(I){ return running ? !!(I.owner && players.includes(I.owner)) : LOBBY.some(L=>L.inp===I) }
+function resolveKey(key){
+  const n=norm(key);
+  if(BIND.k1[n]) return [KB,BIND.k1[n]]; if(BIND.k2[n]) return [K2,BIND.k2[n]];
+  if(n===' ') return (!active(KB) && active(K2)) ? [K2,'kick'] : [KB,'jump'];   // Space is Steam B (kick) when only the Steam player is in
+  if(DEF1[n]) return [KB,DEF1[n]]; if(DEF2[n]) return [K2,DEF2[n]]; return null }
 function padAction(i){ return BIND.pad[i] || BTN[i] }
-addEventListener('keydown',e=>{ if(capture){ e.preventDefault(); e.stopPropagation(); bindTo('key',e.key); return } if(!$('ctl').hidden) return; const k=keyAction(e.key);
-  if(!running && !$('selectView').hidden && e.target.tagName!=='INPUT'){ if(['left','right','jump','punch','start'].includes(k)){ e.preventDefault(); menuInput(KB,k) } return }
-  if(!k||!running||e.target.tagName==='INPUT') return; e.preventDefault(); if(!keys[k]) pressed.push(k); keys[k]=true });
-addEventListener('keyup',e=>{ const k=keyAction(e.key); if(k) keys[k]=false; if(k==='punch'||k==='start') keys.punch=keys.start=false });
-addEventListener('blur',()=>{ for(const k in keys) keys[k]=false });
+addEventListener('keydown',e=>{
+  if(capture){ if(ctlTab!=='pad'){ e.preventDefault(); e.stopPropagation(); bindTo('key',e.key) } return }
+  if(!$('ctl').hidden || e.target.tagName==='INPUT') return;
+  const r=resolveKey(e.key); if(!r) return; const [I,a]=r;
+  if(!running && !$('selectView').hidden){ e.preventDefault(); if(!e.repeat) menuInput(I,a); return }
+  if(!$('over').hidden){ if(['jump','punch','start'].includes(a)){ e.preventDefault(); $('btnAgain').click() } return }
+  if(!running) return;
+  e.preventDefault(); if(!I.keys[a]) I.pressed.push(a); I.keys[a]=true });
+addEventListener('keyup',e=>{ const r=resolveKey(e.key); if(r) r[0].keys[r[1]]=false; if(e.key===' '){ KB.keys.jump=false; K2.keys.kick=false } });
+addEventListener('blur',()=>{ for(const I of [KB,K2]) for(const k in I.keys) I.keys[k]=false });
 /* virtual joystick: drag the knob; direction keys turn on past a small dead zone (8 directions) */
 { const joy=$('joy'), knob=$('knob'), R=40, DEAD=.32; let id=null;
   const set=(dx,dy)=>{ const d=Math.hypot(dx,dy), m=Math.min(d,R), ux=d?dx/d:0, uy=d?dy/d:0;
@@ -771,9 +839,9 @@ for(const b of document.querySelectorAll('#pad button')){
 }
 
 /* ---------------- gamepads (PS5 / Xbox / any standard controller) ----------------
-   Cross/A jump · Square/X punch · Circle/B kick · Triangle/Y or R2/RT special · L1/R1 (LB/RB) change fighter · Options/Start join */
+   Xbox layout: X punch · A jump · B kick · Y or RT special · Start join  (PS5: Square punch, Cross jump, Circle kick, Triangle special) */
 const PADS={};
-const BTN={0:'jump',2:'punch',1:'kick',3:'special',7:'special',4:'prevchar',5:'nextchar',9:'start',8:'back'};
+const BTN={0:'jump',1:'kick',2:'punch',3:'special',7:'special',9:'start',8:'back'};
 function pollPads(){
   let list=[]; try{ list=navigator.getGamepads ? navigator.getGamepads() : [] }catch(e){ return }
   const seen=new Set();
@@ -803,44 +871,46 @@ function rumble(p,strength,ms){
   if(!p.inp || p.inp.gp===undefined) return;
   try{ const gp=navigator.getGamepads()[p.inp.gp]; gp && gp.vibrationActuator && gp.vibrationActuator.playEffect('dual-rumble',{duration:ms,strongMagnitude:strength,weakMagnitude:strength*.6}) }catch(e){}
 }
-let selIdx=0;
-function markSel(){ document.querySelectorAll('#pick .card').forEach((c,i)=>c.classList.toggle('sel',i===selIdx)) }
-function menuInput(I,k){
-  if(k==='nav_left'||k==='left'){ selIdx=(selIdx+ORDER.length-1)%ORDER.length; markSel() }
-  else if(k==='nav_right'||k==='right'){ selIdx=(selIdx+1)%ORDER.length; markSel() }
-  else if(k==='jump'||k==='punch'||k==='start'){ if(!$('selectView').hidden && IMG[ORDER[selIdx]]) startGame([{char:ORDER[selIdx],inp:I}]) }
-}
-addEventListener('gamepadconnected',()=>{ if(!$('selectView').hidden) markSel() });
 requestAnimationFrame(pollPads);
 
 /* ---------------- controls panel ---------------- */
-let capture=null;
-const PADNAME={0:'✕ / A',1:'○ / B',2:'□ / X',3:'△ / Y',4:'L1 / LB',5:'R1 / RB',6:'L2 / LT',7:'R2 / RT',8:'Share / Back',9:'Options / Start',10:'L3',11:'R3'};
-const KEYNAME=k=>k===' '?'Space':k.length===1?k.toUpperCase():k;
-function bindList(a){
-  const keys=new Set();
-  for(const k in BIND.keys) if(BIND.keys[k]===a) keys.add(KEYNAME(k));
-  for(const k in MAP) if(MAP[k]===a && !BIND.keys[k] && !BIND.keys[k.toLowerCase()]) keys.add(KEYNAME(k));
-  if(a==='punch') keys.add('Enter (while playing)');
-  const pads=[];
-  for(let i=0;i<12;i++) if(padAction(i)===a) pads.push(PADNAME[i]||('Button '+i));
-  return [...keys].join(', ')+(pads.length?'  ·  🎮 '+pads.join(', '):'') }
+let capture=null, ctlTab='pad';
+const TABS={k1:'Keyboard (WASD)',k2:'Steam Controller / arrows',pad:'Controller'};
+const PADNAME={0:'A / ✕',1:'B / ○',2:'X / □',3:'Y / △',4:'LB / L1',5:'RB / R1',6:'LT / L2',7:'RT / R2',8:'Back / Share',9:'Start / Options',10:'L3',11:'R3'};
+const KEYNAME=k=>k===' '?'Space':k.length===1?k.toUpperCase():k==='PageUp'?'Page Up':k==='PageDown'?'Page Down':k==='Control'?'Ctrl':k;
+const STEAM={PageUp:'X',Enter:'A',Control:'LB',PageDown:'Y',Alt:'RB',Tab:'Back'};
+function bindList(tab,a){
+  const out=[];
+  if(tab==='pad'){ for(let i=0;i<12;i++) if(padAction(i)===a) out.push(PADNAME[i]||('Button '+i)); return out.join(', ')||'—' }
+  const B=BIND[tab], D=tab==='k1'?DEF1:DEF2, other=BIND[tab==='k1'?'k2':'k1'];
+  for(const k in B) if(B[k]===a) out.push(KEYNAME(k));
+  for(const k in D) if(D[k]===a && !B[k] && !other[k]) out.push(KEYNAME(k)+(tab==='k2'&&STEAM[k]?' (Steam '+STEAM[k]+')':''));
+  if(tab==='k2' && a==='kick') out.push('Space (Steam B, when the WASD player is not playing)');
+  return out.join(', ')||'—' }
 function drawCtl(){
+  $('ctlTabs').innerHTML='';
+  for(const k in TABS){ const b=document.createElement('button'); b.className='btn'+(k===ctlTab?' primary':''); b.textContent=TABS[k];
+    b.onclick=()=>{ ctlTab=k; capture=null; $('ctlWait').hidden=true; drawCtl() }; $('ctlTabs').append(b) }
+  $('ctlNote').textContent = ctlTab==='pad' ? 'Xbox, PS5 and other controllers the browser sees as a gamepad. Click Change, then press the button.'
+    : ctlTab==='k2' ? 'Arrow keys, and a Steam Controller while Steam runs in desktop mode (it types keys). Click Change, then press the button or key.'
+    : 'The WASD keyboard player, also used by the touch controls. Click Change, then press the key.';
   $('ctlRows').innerHTML='';
   for(const a of ACTS){ const r=document.createElement('div'); r.className='ctlrow'+(capture===a?' wait':'');
     const n=document.createElement('b'); n.textContent=ACT_NAME[a];
-    const s=document.createElement('span'); s.textContent=bindList(a);
+    const s=document.createElement('span'); s.textContent=bindList(ctlTab,a);
     const c=document.createElement('button'); c.className='btn'; c.textContent=capture===a?'Press…':'Change';
-    c.onclick=()=>{ capture=a; $('ctlWait').hidden=false; $('ctlWait').textContent='Press a key or controller button for '+ACT_NAME[a].toUpperCase()+'…'; drawCtl() };
+    c.onclick=()=>{ capture=a; $('ctlWait').hidden=false; $('ctlWait').textContent='Press a '+(ctlTab==='pad'?'controller button':'key or button')+' for '+ACT_NAME[a].toUpperCase()+'…'; drawCtl() };
     r.append(n,s,c); $('ctlRows').append(r) } }
 function bindTo(kind,v){
-  const a=capture; capture=null; $('ctlWait').hidden=true; if(!a) return;
-  if(kind==='key'){ BIND.keys[v.length===1?v.toLowerCase():v]=a }
-  else { BIND.pad[v]=a }
+  const a=capture; if(!a) return;
+  if(kind==='pad' && ctlTab!=='pad') return;
+  capture=null; $('ctlWait').hidden=true;
+  if(kind==='key'){ const n=norm(v), mine=BIND[ctlTab], other=BIND[ctlTab==='k1'?'k2':'k1']; mine[n]=a; delete other[n] }
+  else BIND.pad[v]=a;
   saveBind(); drawCtl() }
 $('btnCtl').onclick=()=>{ capture=null; $('ctlWait').hidden=true; $('ctl').hidden=false; drawCtl() };
-$('ctlClose').onclick=()=>{ capture=null; $('ctl').hidden=true; for(const I of [KB,...Object.values(PADS)]){ for(const k in I.keys) I.keys[k]=false; I.pressed.length=0 } last=performance.now() };
-$('ctlReset').onclick=()=>{ BIND={keys:{},pad:{}}; saveBind(); capture=null; $('ctlWait').hidden=true; drawCtl() };
+$('ctlClose').onclick=()=>{ capture=null; $('ctl').hidden=true; for(const I of [KB,K2,...Object.values(PADS)]){ for(const k in I.keys) I.keys[k]=false; I.pressed.length=0 } last=performance.now() };
+$('ctlReset').onclick=()=>{ BIND={k1:{},k2:{},pad:{}}; saveBind(); capture=null; $('ctlWait').hidden=true; drawCtl() };
 
 /* ---------------- boot ---------------- */
 unlock();

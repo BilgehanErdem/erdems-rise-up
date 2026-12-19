@@ -16,6 +16,8 @@ Open `index.html` in a browser, or play it on GitHub Pages.
 PS5 and Xbox controllers work over Bluetooth or USB (press a button once so the browser sees the controller).
 Stick or D-pad to move · Square / X punch · Circle / B kick · Cross / A jump · Triangle / Y special · L1 R1 / LB RB change fighter.
 
+Any other controller, including a Steam Controller in desktop mode (A = Enter = punch, B = Escape = kick, Back = Tab = special): open **🎮 Controls** and press the key or button you want for each move. Bindings are saved in your browser.
+
 Up to 4 players on one screen. Press START on another controller, or Enter on the keyboard, to drop in. A knocked-out player comes back after 6 seconds while a teammate is still standing. Enemies get tougher with more players.
 
 ## Fighters and specials

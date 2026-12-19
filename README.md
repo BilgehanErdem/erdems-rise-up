@@ -11,6 +11,13 @@ Open `index.html` in a browser, or play it on GitHub Pages.
 - Combo: press the same attack four times; the fourth hit is a finisher
 - Food (simit, ayran, doner, steak) heals you
 
+### Controllers and co-op
+
+PS5 and Xbox controllers work over Bluetooth or USB (press a button once so the browser sees the controller).
+Stick or D-pad to move · Square / X punch · Circle / B kick · Cross / A jump · Triangle / Y special · L1 R1 / LB RB change fighter.
+
+Up to 4 players on one screen. Press START on another controller, or Enter on the keyboard, to drop in. A knocked-out player comes back after 6 seconds while a teammate is still standing. Enemies get tougher with more players.
+
 ## Fighters and specials
 
 | Fighter | Special |

@@ -40,12 +40,16 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 .over h2{font-size:clamp(12px,3vw,18px);color:var(--spark)}
 /* touch pad */
 .pad{display:flex;justify-content:space-between;align-items:center;gap:12px;user-select:none;-webkit-user-select:none}
-.dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:4px}
+.joy{position:relative;flex:none;width:136px;height:136px;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:rgba(255,255,255,.06);touch-action:none;cursor:grab}
+.joy::after{content:"";position:absolute;inset:30%;border-radius:50%;border:1px dashed rgba(255,255,255,.12)}
+.knob{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(255,255,255,.22);box-shadow:0 2px 10px rgba(0,0,0,.35);transition:transform .12s ease-out;pointer-events:none}
+.joy.on{border-color:var(--spark)}.joy.on .knob{transition:none;background:rgba(255,224,102,.35);border-color:var(--spark)}
 .pad button{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;font-family:var(--display);font-size:11px;touch-action:none;min-height:52px}
 .pad button.on{background:var(--spark);color:#1a1a22;border-color:var(--spark)}
 .acts{display:grid;grid-template-columns:repeat(4,minmax(56px,1fr));gap:6px;flex:1;max-width:400px}
 .acts button.sp{color:#ffe066;border-color:#8a6d1e}
 .acts button{min-height:64px}
+@media (max-width:640px){.acts{grid-template-columns:repeat(2,minmax(0,1fr));max-width:220px;margin-left:auto}.acts button{min-height:58px;border-radius:29px;font-size:10px;padding:0 4px}}
 .help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .help div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--muted);min-width:0}
 .help b{color:var(--fg);font-weight:600}
@@ -84,10 +88,8 @@ kbd{font-family:var(--display);font-size:9px;background:var(--panel-2);border:1p
             </div>
           </div>
           <div class="pad" id="pad">
-            <div class="dpad">
-              <span></span><button data-k="up" aria-label="Up">▲</button><span></span>
-              <button data-k="left" aria-label="Left">◀</button><span></span><button data-k="right" aria-label="Right">▶</button>
-              <span></span><button data-k="down" aria-label="Down">▼</button><span></span>
+            <div class="joy" id="joy" role="application" aria-label="Movement joystick: drag to move">
+              <div class="knob" id="knob"></div>
             </div>
             <div class="acts">
               <button data-k="punch">PUNCH</button>
@@ -663,6 +665,17 @@ const MAP={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',a:'
 addEventListener('keydown',e=>{ const k=MAP[e.key]; if(!k||!running||e.target.tagName==='INPUT') return; e.preventDefault(); if(!keys[k]) pressed.push(k); keys[k]=true });
 addEventListener('keyup',e=>{ const k=MAP[e.key]; if(k) keys[k]=false });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false });
+/* virtual joystick: drag the knob; direction keys turn on past a small dead zone (8 directions) */
+{ const joy=$('joy'), knob=$('knob'), R=40, DEAD=.32; let id=null;
+  const set=(dx,dy)=>{ const d=Math.hypot(dx,dy), m=Math.min(d,R), ux=d?dx/d:0, uy=d?dy/d:0;
+    knob.style.transform=`translate(${ux*m}px,${uy*m}px)`;
+    const on=d>R*DEAD, ax=on&&Math.abs(ux)>.38, ay=on&&Math.abs(uy)>.38;
+    keys.left=ax&&ux<0; keys.right=ax&&ux>0; keys.up=ay&&uy<0; keys.down=ay&&uy>0 };
+  const move=e=>{ if(e.pointerId!==id) return; const r=joy.getBoundingClientRect(); set(e.clientX-(r.left+r.width/2), e.clientY-(r.top+r.height/2)) };
+  const end=e=>{ if(e.pointerId!==id) return; id=null; joy.classList.remove('on'); set(0,0) };
+  joy.addEventListener('pointerdown',e=>{ e.preventDefault(); id=e.pointerId; try{ joy.setPointerCapture(id) }catch(_){ } joy.classList.add('on'); move(e) });
+  joy.addEventListener('pointermove',move); joy.addEventListener('pointerup',end); joy.addEventListener('pointercancel',end); joy.addEventListener('lostpointercapture',end);
+  joy.addEventListener('contextmenu',e=>e.preventDefault()) }
 for(const b of document.querySelectorAll('#pad button')){
   const k=b.dataset.k;
   const down=e=>{ e.preventDefault(); try{ b.setPointerCapture(e.pointerId) }catch(_){ } if(!keys[k]) pressed.push(k); keys[k]=true; b.classList.add('on') };

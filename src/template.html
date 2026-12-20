@@ -190,7 +190,11 @@ function playTrack(name,loop){
 }
 function musicStop(ms){ if(curTrack){ fade(curTrack,0,ms||600,true); curTrack=null } }
 function musicMode(m){ mode=m; if(m==='boss') playTrack('boss',true); else playTrack(nextStageName(),false) }
-function sfx(n,vol){ if(muted||!AC||!BUF[n]) return; try{ const s=AC.createBufferSource(), v=AC.createGain(); s.buffer=BUF[n]; v.gain.value=vol||.7; s.connect(v); v.connect(AC.destination); s.start() }catch(e){} }
+function wakeAudio(){ if(!AC) return; if(AC.state!=='running'){ try{ AC.resume().catch(()=>{}) }catch(e){} }
+  if(!wakeAudio.primed){ try{ const s=AC.createBufferSource(); s.buffer=AC.createBuffer(1,1,22050); s.connect(AC.destination); s.start(0); wakeAudio.primed=true }catch(e){} } }
+for(const ev of ['pointerdown','touchend','keydown','click']) addEventListener(ev,wakeAudio,{capture:true,passive:true});
+try{ if(navigator.audioSession) navigator.audioSession.type='playback' }catch(e){}
+function sfx(n,vol){ if(muted||!AC||!BUF[n]) return; if(AC.state!=='running') wakeAudio(); try{ const s=AC.createBufferSource(), v=AC.createGain(); s.buffer=BUF[n]; v.gain.value=vol||.7; s.connect(v); v.connect(AC.destination); s.start() }catch(e){} }
 function musicOn(on){ if(on && !muted && running){ if(!curTrack) musicMode(mode) } else musicStop(300) }
 function soundLabel(){ $('btnSound').textContent = muted ? '🔇 Sound off' : '🔊 Sound on' }
 $('btnSound').onclick=()=>{ muted=!muted; if(LS) store.set(LS,'erdem-game-muted',muted?'1':'0'); soundLabel(); musicOn(running) };
@@ -520,7 +524,9 @@ function updEnemy(e,dt){
     e.cool-=dt;
     let T=e.tgt; if(!T||T.hp<=0||T.state==='down'||!players.includes(T)||Math.random()<dt/2500) T=e.tgt=pickTarget(e);
     if(!T){ setAnim(e,'idle'); step(e,dt); return }
-    const side = e.x<T.x ? -1 : 1, tx=T.x+side*26*e.sc, ty=T.y+(e.slot||0);
+    let side = e.x<T.x ? -1 : 1;
+    if(lock!==null){ const sx=T.x+side*26*e.sc; if(sx>lock+W-14 || sx<lock+14) side=-side }
+    const tx=T.x+side*26*e.sc, ty=T.y+(e.slot||0);
     const dx=tx-e.x, dy=ty-e.y; e.face = T.x>e.x ? 1 : -1;
     const near=Math.abs(T.x-e.x)<34*e.sc && Math.abs(T.y-e.y)<8*e.sc;
     if(near && e.cool<=0){
@@ -571,7 +577,8 @@ function update(dt){
   const lo = (lock!==null ? lock : cam)+10, hi = (lock!==null ? lock : cam)+W-10;
   for(const p of players){ p.x=Math.max(lo,Math.min(hi,p.x)); p.y=Math.max(Y0,Math.min(Y1,p.y)) }
   const alive=players.filter(p=>p.hp>0), xs=(alive.length?alive:players).map(p=>p.x), maxX=Math.max(...xs), minX=Math.min(...xs);
-  for(const e of ents) if(e.enemy){ e.y=Math.max(Y0,Math.min(Y1,e.y)) }
+  for(const e of ents) if(e.enemy){ e.y=Math.max(Y0,Math.min(Y1,e.y));
+    if(lock!==null){ if(e.x>lo+4 && e.x<hi-4) e.entered=true; if(e.entered) e.x=Math.max(lo+4,Math.min(hi-4,e.x)) } }
   const foes=ents.filter(e=>e.enemy).length;
   if(lock===null){ const want=Math.max(cam,Math.min(STAGE-W,maxX-W*0.42,minX-28)); cam+=(want-cam)*Math.min(1,dt*0.006); if(want-cam<.3) cam=want;
     if(wave<WAVES.length && maxX>=WAVES[wave].at+ (wave?80:0) && !(WAVES[wave].boss && wave>0 && WAVES[wave-1].boss && goT<1400)){ lock=cam; spawn(WAVES[wave].foes,WAVES[wave].boss); wave++ } }

@@ -368,7 +368,7 @@ const SPECIAL={
 const SP_TIME=10000;
 function useSpecial(e){
   const S=SPECIAL[e.char]; e.sp=0;
-  if(S.kind==='scold'||S.kind==='slam'||S.kind==='flex'||S.kind==='yell'){ e.inv=S.kind==='slam'?2000:1500; e.state='special'; e.st=0; e.stage=0; e.yHit=false; e.queue=null; e.z=0; e.vz=0;
+  if(S.kind==='scold'||S.kind==='slam'||S.kind==='flex'||S.kind==='yell'){ e.inv=S.kind==='slam'?2000:1500; e.state='special'; e.st=0; e.stage=0; e.yHit=false; e.spEnd=false; e.queue=null; e.z=0; e.vz=0;
     if(S.kind!=='slam'){ setAnim(e,'special'); e.f=0; e.t=0 } else { setAnim(e,'special'); e.f=0; sfx('v_produck',.9) }
     return }
   e.inv=1100; spName=1400; spWho=e.char; flash=160; shake=6; hitstop=60;
@@ -390,33 +390,34 @@ function hitAll(e,d,filter,snd){
     if(hurt(t,d,true,t.x>=e.x?1:-1,snd||'kick')){ score+=50; if(t.hp<=0) score+=(t.pts||100) } t.inv=Math.max(t.inv,was) } }
 function updSpecialMove(e,dt){
   const S=SPECIAL[e.char]; e.st+=dt;
+  if(e.st>4500 && S.kind!=='slam'){ e.state='idle'; setAnim(e,'idle'); e.yHit=false; e.spEnd=false; return }   // safety net: no special lasts this long
   if(S.kind==='yell'){
-    step(e,dt);
+    if(step(e,dt)) e.spEnd=true;
     if(e.stage===0 && e.f>=1){ e.stage=1; sfx('dontcare',1); shake=5; quake=900;
       fx.push({k:'bubble',x:e.x+e.face*40,y:e.y-92,s:"I DON'T CAREEE!",t:0,life:1500,w:130}) }
     if(e.stage>=1 && e.stage<6 && e.st>150+e.stage*120){ e.stage++; fx.push({k:'wave',x:e.x+e.face*16,y:e.y-38,dir:e.face,t:0,life:700,col:S.col}) }
     if(e.stage===3 && !e.yHit){ e.yHit=true; flash=100;
       hitAll(e,38,t=>{ const d=(t.x-e.x)*e.face; return d>-20 && d<270 && Math.abs(t.y-e.y)<60 });
       for(const t of ents) if(t.enemy && t.state==='down') t.vx*=2.4 }
-    if(e.f>=5 && e.t>140){ e.state='idle'; setAnim(e,'idle'); e.yHit=false }
+    if(e.spEnd && e.stage>=6){ e.spEnd=false; e.state='idle'; setAnim(e,'idle'); e.yHit=false }
     return }
   if(S.kind==='flex'){
-    step(e,dt);
+    if(step(e,dt)) e.spEnd=true;
     if(e.stage===0 && e.f>=3){ e.stage=1; sfx('v_babavoss',1); sfx('special',.8); spName=1500; spWho=e.char; flash=160; shake=6; hitstop=70;
       fx.push({k:'ring',x:e.x,y:e.y,r:10,R:175,col:S.col,t:0,life:650},{k:'aura',x:e.x,y:e.y,t:0,life:1100,col:S.col});
       for(let i=0;i<16;i++) fx.push({k:'spark',x:e.x+(Math.random()-.5)*90,y:e.y-20-Math.random()*70,col:S.col,t:-i*30,life:500});
       hitAll(e,42,t=>Math.abs(t.x-e.x)<175 && Math.abs(t.y-e.y)<60) }
-    if(e.f>=5 && e.t>380){ e.state='idle'; setAnim(e,'idle') }
+    if(e.spEnd){ e.spEnd=false; e.state='idle'; setAnim(e,'idle') }
     return }
   if(S.kind==='scold'){
-    step(e,dt);
+    if(step(e,dt)) e.spEnd=true;
     if(e.stage===0 && e.f>=1){ e.stage=1; sfx('grounded',1);
       fx.push({k:'bubble',x:e.x+e.face*34,y:e.y-96,s:'GROUNDED!',t:0,life:1500}) }
     if(e.stage===1 && e.f>=4){ e.stage=2; flash=120; shake=4;
       const onScreen=t=>t.x>cam-10 && t.x<cam+W+10;
       hitAll(e,34,onScreen,'punch');
       for(const t of ents) if(t.enemy && t.hp>0 && onScreen(t)){ t.grounded=2600; fx.push({k:'mark',x:t.x,y:t.y,t:0,life:2600,who:t}) } }
-    if(e.f>=5 && e.t>200){ e.state='idle'; setAnim(e,'idle') }
+    if(e.spEnd && e.stage>=2){ e.spEnd=false; e.state='idle'; setAnim(e,'idle') }
     return }
   // ProDuck: crouch, shoot up out of sight, hang, then slam down and shake the street
   if(e.stage===0){ e.f=0; if(e.st>140){ e.stage=1; e.vz=620; e.f=1 } }
